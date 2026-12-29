@@ -65,7 +65,13 @@ def main():
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("yclicker.app.1.0")
 
+    if IS_WAYLAND and os.environ.get("DISPLAY"):
+        # Wayland does not tell apps that they were minimized, which minimizing to
+        # the tray relies on. So prefer XWayland for the window.
+        os.environ.setdefault("QT_QPA_PLATFORM", "xcb;wayland")
+
     app = QApplication(sys.argv)
+    # Hiding the window in the tray must not end the app.
     app.setQuitOnLastWindowClosed(False)
     app.setStyleSheet(resource_path("style.qss").read_text(encoding="utf-8"))
 

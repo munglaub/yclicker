@@ -44,6 +44,12 @@ pip install pyinstaller
 
 Run the tests with `python -m unittest discover -s tests -v`.
 
+# Window and tray
+Minimizing hides the window in the tray; clicking the tray icon restores it.
+Closing the window exits yclicker. Wayland does not tell apps when they are
+minimized, so the window uses XWayland there if it is available. Without
+XWayland, minimizing keeps the window in the taskbar.
+
 # Configuration
 Settings are stored in `~/.config/yclicker/config.json` on Linux and in
 `%LOCALAPPDATA%\yclicker\config.json` on Windows.

@@ -38,6 +38,29 @@ class MainWindowTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(self.clicker.is_running)
 
+    def test_minimizing_hides_window_in_tray(self):
+        self.window.show()
+        with patch("ui.QSystemTrayIcon.isSystemTrayAvailable", return_value=True):
+            self.window.showMinimized()
+            self.app.processEvents()
+        self.assertTrue(self.window.isHidden())
+        self.window.restore_from_tray()
+        self.assertTrue(self.window.isVisible())
+        self.assertFalse(self.window.isMinimized())
+
+    def test_minimizing_without_tray_keeps_window(self):
+        self.window.show()
+        with patch("ui.QSystemTrayIcon.isSystemTrayAvailable", return_value=False):
+            self.window.showMinimized()
+            self.app.processEvents()
+        self.assertFalse(self.window.isHidden())
+
+    def test_closing_exits_app(self):
+        self.window.show()
+        with patch("ui.QApplication.exit") as exit_app:
+            self.window.close()
+        exit_app.assert_called_once()
+
     def test_changed_input_is_saved(self):
         self.window.interval_input.setValue(42)
         self.assertEqual(self.config.interval_millis, 42)

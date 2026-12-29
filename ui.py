@@ -1,4 +1,4 @@
-from PySide6.QtCore import QRect, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -178,10 +178,19 @@ class MainWindow(QWidget):
         self.activateWindow()
         self.raise_()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if (
+            event.type() == QEvent.Type.WindowStateChange
+            and self.isMinimized()
+            and QSystemTrayIcon.isSystemTrayAvailable()
+        ):
+            # Hide only after Qt has finished handling the state change.
+            QTimer.singleShot(0, self.hide)
+
     def closeEvent(self, event):
-        # The app keeps running in the tray.
-        self.hide()
         event.accept()
+        QApplication.exit()
 
     def paintEvent(self, event):
         painter = QPainter(self)
