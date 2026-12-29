@@ -105,8 +105,8 @@ class GlobalShortcutPortalTests(unittest.TestCase):
             ],
         )
 
-    def test_reports_portal_bound_trigger(self):
-        result = GlobalShortcutPortal._trigger_description(
+    def test_accepts_portal_bound_trigger(self):
+        GlobalShortcutPortal._ensure_shortcut_bound(
             {
                 "shortcuts": Variant(
                     "a(sa{sv})",
@@ -115,7 +115,9 @@ class GlobalShortcutPortalTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(result, "F8")
+    def test_rejects_missing_portal_trigger(self):
+        with self.assertRaises(RuntimeError):
+            GlobalShortcutPortal._ensure_shortcut_bound({"shortcuts": Variant("a(sa{sv})", [])})
 
     def test_matches_portal_response_to_request_path(self):
         portal = GlobalShortcutPortal()
@@ -241,6 +243,34 @@ class ToggleIpcTests(unittest.TestCase):
             try:
                 self.assertTrue(request_running_toggle())
                 self.assertTrue(toggled.wait(1))
+            finally:
+                server.close()
+
+    def test_second_instance_keeps_socket_of_running_instance(self):
+        with tempfile.TemporaryDirectory() as runtime_dir, patch.dict(
+            os.environ, {"XDG_RUNTIME_DIR": runtime_dir}
+        ):
+            first = ToggleIpcServer(lambda: None)
+            first.start()
+            try:
+                second = ToggleIpcServer(lambda: None)
+                with self.assertRaises(RuntimeError):
+                    second.start()
+                second.close()
+                self.assertTrue(request_running_toggle())
+            finally:
+                first.close()
+
+    def test_replaces_stale_socket(self):
+        with tempfile.TemporaryDirectory() as runtime_dir, patch.dict(
+            os.environ, {"XDG_RUNTIME_DIR": runtime_dir}
+        ):
+            crashed = ToggleIpcServer(lambda: None)
+            crashed._bind_socket().close()
+            server = ToggleIpcServer(lambda: None)
+            server.start()
+            try:
+                self.assertTrue(request_running_toggle())
             finally:
                 server.close()
 

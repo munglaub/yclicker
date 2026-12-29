@@ -3,9 +3,8 @@ import os
 import secrets
 import socket
 import threading
-from pathlib import Path
 import traceback
-
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
@@ -132,7 +131,7 @@ class GlobalShortcutPortal(QObject):
         if bind_path is None:
             raise RuntimeError("The portal did not confirm the F8 shortcut.")
 
-        self._trigger_description(results)
+        self._ensure_shortcut_bound(results)
         self.status_changed.emit("Wayland")
         try:
             await self._stop_event.wait()
@@ -159,8 +158,9 @@ class GlobalShortcutPortal(QObject):
         error_message = reply.body[0] if reply.body else ""
         if "Connection already associated with an application ID" in error_message:
             return
+        # Not fatal: older portals lack the registry but can still bind shortcuts.
+        # The final status is decided by whether binding succeeds.
         print(f"Portal app ID registration failed: {error_name}: {error_message}")
-        self.status_changed.emit("Error")
 
     async def _create_session(self, token):
         from dbus_next import Variant
@@ -179,15 +179,14 @@ class GlobalShortcutPortal(QObject):
         return session_handle
 
     @staticmethod
-    def _trigger_description(results):
+    def _ensure_shortcut_bound(results):
         shortcuts = results.get("shortcuts")
         if shortcuts is not None:
             shortcuts = shortcuts.value
         for shortcut_id, options in shortcuts or []:
             if shortcut_id == "toggle":
-                trigger = options.get("trigger_description")
-                if trigger is not None:
-                    return trigger.value
+                if options.get("trigger_description") is not None:
+                    return
         raise RuntimeError("The portal did not bind a global shortcut for yclicker.")
 
     async def _request(self, method_name, *arguments, signature=None):
@@ -211,7 +210,7 @@ class GlobalShortcutPortal(QObject):
         reply = await self._bus.call(msg)
         if getattr(reply, "message_type", None) == MessageType.ERROR:
             error_name = getattr(reply, "error_name", "org.freedesktop.DBus.Error.Failed")
-            raise RuntimeError(f"Portal-Fehler bei {method_name}: {error_name}")
+            raise RuntimeError(f"Portal error in {method_name}: {error_name}")
         if not reply.body:
             return None, {}
         returned_path = reply.body[0]
@@ -286,40 +285,49 @@ class ToggleIpcServer:
     def __init__(self, callback):
         self.path = _socket_path()
         self.callback = callback
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server = None
         self.thread = None
 
     def start(self):
-        try:
-            self.server.bind(str(self.path))
-        except OSError:
-            self.server.close()
-            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            try:
-                probe.connect(str(self.path))
-            except OSError:
-                try:
-                    self.path.unlink()
-                except FileNotFoundError:
-                    pass
-                self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                try:
-                    self.server.bind(str(self.path))
-                except OSError as error:
-                    self.server.close()
-                    raise RuntimeError("Could not create the F8 fallback socket.") from error
-            else:
-                raise RuntimeError(
-                    "Could not start the yclicker F8 fallback. "
-                    "Check whether another instance is already running."
-                )
-            finally:
-                probe.close()
+        self.server = self._bind_replacing_stale_socket()
         os.chmod(self.path, 0o600)
         self.server.listen(4)
         self.server.settimeout(0.5)
         self.thread = threading.Thread(target=self._serve, daemon=True, name="yclicker-toggle-ipc")
         self.thread.start()
+
+    def _bind_replacing_stale_socket(self):
+        try:
+            return self._bind_socket()
+        except OSError:
+            if self._is_instance_running():
+                raise RuntimeError(
+                    "Could not start the yclicker F8 fallback. "
+                    "Check whether another instance is already running."
+                )
+
+        self.path.unlink(missing_ok=True)
+        try:
+            return self._bind_socket()
+        except OSError as error:
+            raise RuntimeError("Could not create the F8 fallback socket.") from error
+
+    def _bind_socket(self):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            server.bind(str(self.path))
+        except OSError:
+            server.close()
+            raise
+        return server
+
+    def _is_instance_running(self):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            try:
+                probe.connect(str(self.path))
+            except OSError:
+                return False
+        return True
 
     def _serve(self):
         while self.server.fileno() >= 0:
@@ -334,8 +342,8 @@ class ToggleIpcServer:
                     self.callback()
 
     def close(self):
+        # Without a socket of our own, the path belongs to another instance.
+        if self.server is None:
+            return
         self.server.close()
-        try:
-            self.path.unlink()
-        except FileNotFoundError:
-            pass
+        self.path.unlink(missing_ok=True)

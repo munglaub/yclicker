@@ -35,15 +35,27 @@ The portal may ask the user to confirm or choose the shortcut. If that is
 unavailable, yclicker displays the desktop-shortcut fallback status in its
 window.
 
-For a Linux PyInstaller build, install PyInstaller and build from the spec. It
-includes the dynamically loaded Wayland backend and its DBus dependencies:
+For a Linux PyInstaller build, install PyInstaller and run the build script:
 
 ```sh
 pip install pyinstaller
-pyinstaller yclicker.spec
+./build_linux.sh
 ```
 
-Run the focused backend tests with `python -m unittest discover -s tests -v`.
+Run the tests with `python -m unittest discover -s tests -v`.
+
+# Configuration
+Settings are stored in `~/.config/yclicker/config.json` on Linux and in
+`%LOCALAPPDATA%\yclicker\config.json` on Windows.
+
+# Code structure
+- `main.py`: entry point, connects the parts below
+- `config.py`: loading and saving the settings
+- `clicker.py`: click loop in a background thread
+- `ui.py`: window, tray icon and icons
+- `pynput_input.py`: input and F8 hotkey for Windows and X11
+- `wayland_support.py`: input, F8 portal and `--toggle` for Wayland
+- `resources.py`: paths of bundled files
 
 
 
